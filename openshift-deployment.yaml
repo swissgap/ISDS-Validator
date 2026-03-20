@@ -1,0 +1,538 @@
+---
+# ═════════════════════════════════════════════════════════════════════
+# ISDS Compliance Validator — OpenShift / RHOS Deployment
+#
+# Struktur:
+#   1.  Namespace (Project)
+#   2.  RBAC — ServiceAccount + RoleBinding
+#   3.  Secret — Anthropic API Key
+#   4.  ConfigMap — Anwendungsparameter
+#   5.  ImageStreams — Backend + Frontend
+#   6.  BuildConfigs — Docker-Build aus Git
+#   7.  PersistentVolumeClaim — temporäre Uploads
+#   8.  Deployment — Backend (Flask/Gunicorn)
+#   9.  Deployment — Frontend (nginx)
+#   10. Services — Backend + Frontend
+#   11. Route — TLS-terminierter Ingress
+#   12. HorizontalPodAutoscaler — automatische Skalierung
+#   13. NetworkPolicy — minimale Netzwerk-Exposition
+#
+# Quickstart:
+#   oc login https://api.your-cluster.example.com:6443
+#   oc new-project isds-validator
+#   oc create secret generic isds-validator-secrets \
+#       --from-literal=ANTHROPIC_API_KEY=sk-ant-... -n isds-validator
+#   oc apply -f openshift-deployment.yaml
+# ═════════════════════════════════════════════════════════════════════
+
+# ── 1. Namespace ──────────────────────────────────────────────────────
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: isds-validator
+  labels:
+    app.kubernetes.io/name: isds-validator
+    app.kubernetes.io/managed-by: kubectl
+
+---
+# ── 2a. ServiceAccount ────────────────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: isds-validator-sa
+  namespace: isds-validator
+
+---
+# ── 2b. Role ──────────────────────────────────────────────────────────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isds-validator-role
+  namespace: isds-validator
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+
+---
+# ── 2c. RoleBinding ───────────────────────────────────────────────────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isds-validator-rolebinding
+  namespace: isds-validator
+subjects:
+  - kind: ServiceAccount
+    name: isds-validator-sa
+    namespace: isds-validator
+roleRef:
+  kind: Role
+  name: isds-validator-role
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ── 3. Secret — Anthropic API Key ────────────────────────────────────
+# Besser: oc create secret generic ... --from-literal=...
+# Dieses Template nur als Referenz (nie echten Key committen!)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: isds-validator-secrets
+  namespace: isds-validator
+type: Opaque
+stringData:
+  ANTHROPIC_API_KEY: "REPLACE_WITH_YOUR_KEY"
+
+---
+# ── 4. ConfigMap ──────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: isds-validator-config
+  namespace: isds-validator
+data:
+  PORT: "5001"
+  DEBUG: "false"
+  PYTHONUNBUFFERED: "1"
+  MAX_CONTENT_LENGTH: "52428800"
+
+---
+# ── 5a. ImageStream — Backend ─────────────────────────────────────────
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: isds-validator-backend
+  namespace: isds-validator
+spec:
+  lookupPolicy:
+    local: true
+
+---
+# ── 5b. ImageStream — Frontend ────────────────────────────────────────
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: isds-validator-frontend
+  namespace: isds-validator
+spec:
+  lookupPolicy:
+    local: true
+
+---
+# ── 6a. BuildConfig — Backend ─────────────────────────────────────────
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: isds-validator-backend-build
+  namespace: isds-validator
+spec:
+  source:
+    type: Git
+    git:
+      uri: "https://github.com/ihre-org/isds-compliance-validator.git"
+      ref: "main"
+    contextDir: "backend"
+    # Privates Repo: sourceSecret: { name: git-credentials }
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+      noCache: false
+  output:
+    to:
+      kind: ImageStreamTag
+      name: "isds-validator-backend:latest"
+  triggers:
+    - type: ConfigChange
+    - type: ImageChange
+  resources:
+    limits:
+      memory: "1Gi"
+      cpu: "500m"
+
+---
+# ── 6b. BuildConfig — Frontend ────────────────────────────────────────
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: isds-validator-frontend-build
+  namespace: isds-validator
+spec:
+  source:
+    type: Git
+    git:
+      uri: "https://github.com/ihre-org/isds-compliance-validator.git"
+      ref: "main"
+    contextDir: "frontend"
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: "isds-validator-frontend:latest"
+  triggers:
+    - type: ConfigChange
+    - type: ImageChange
+  resources:
+    limits:
+      memory: "512Mi"
+      cpu: "250m"
+
+---
+# ── 7. PVC — temporäre Uploads ────────────────────────────────────────
+# Dokumente werden nach Analyse sofort gelöscht.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: isds-validator-uploads
+  namespace: isds-validator
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  # storageClassName: ceph-rbd   # Je nach Cluster anpassen
+
+---
+# ── 8. Deployment — Backend ──────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: isds-validator-backend
+  namespace: isds-validator
+  labels:
+    app.kubernetes.io/name: isds-validator
+    app.kubernetes.io/component: backend
+    version: "2.0"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: isds-validator
+      component: backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: isds-validator
+        component: backend
+        version: "2.0"
+    spec:
+      serviceAccountName: isds-validator-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: isds-validator-backend:latest
+          # Extern: image: registry.apps.CLUSTER/isds-validator/backend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 5001
+              protocol: TCP
+          env:
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: isds-validator-secrets
+                  key: ANTHROPIC_API_KEY
+            - name: PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: isds-validator-config
+                  key: PORT
+            - name: DEBUG
+              valueFrom:
+                configMapKeyRef:
+                  name: isds-validator-config
+                  key: DEBUG
+            - name: PYTHONUNBUFFERED
+              valueFrom:
+                configMapKeyRef:
+                  name: isds-validator-config
+                  key: PYTHONUNBUFFERED
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 5001
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 5001
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+          volumeMounts:
+            - name: uploads
+              mountPath: /tmp/compliance_uploads
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: isds-validator-uploads
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: isds-validator
+              component: backend
+
+---
+# ── 9. Deployment — Frontend ─────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: isds-validator-frontend
+  namespace: isds-validator
+  labels:
+    app.kubernetes.io/name: isds-validator
+    app.kubernetes.io/component: frontend
+    version: "2.0"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: isds-validator
+      component: frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: isds-validator
+        component: frontend
+        version: "2.0"
+    spec:
+      serviceAccountName: isds-validator-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 0
+      containers:
+        - name: frontend
+          image: isds-validator-frontend:latest
+          # Extern: image: registry.apps.CLUSTER/isds-validator/frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "100m"
+          readinessProbe:
+            httpGet:
+              path: /nginx-health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /nginx-health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: isds-validator
+              component: frontend
+
+---
+# ── 10a. Service — Backend ────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: isds-validator-backend
+  namespace: isds-validator
+spec:
+  selector:
+    app: isds-validator
+    component: backend
+  ports:
+    - name: http
+      port: 5001
+      targetPort: 5001
+      protocol: TCP
+  type: ClusterIP
+
+---
+# ── 10b. Service — Frontend ───────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: isds-validator-frontend
+  namespace: isds-validator
+spec:
+  selector:
+    app: isds-validator
+    component: frontend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+
+---
+# ── 11. Route — TLS Edge Termination ─────────────────────────────────
+# ANPASSEN: host auf Ihre Cluster-Domain setzen
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: isds-validator
+  namespace: isds-validator
+  annotations:
+    haproxy.router.openshift.io/timeout: "300s"
+    haproxy.router.openshift.io/proxy-body-size: "50m"
+spec:
+  host: isds-validator.apps.REPLACE_WITH_YOUR_CLUSTER_DOMAIN
+  to:
+    kind: Service
+    name: isds-validator-frontend
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+    # Eigenes Zertifikat (optional):
+    # certificate: |
+    #   -----BEGIN CERTIFICATE-----
+    #   ...
+    # key: |
+    #   -----BEGIN PRIVATE KEY-----
+    #   ...
+  wildcardPolicy: None
+
+---
+# ── 12. HorizontalPodAutoscaler ───────────────────────────────────────
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: isds-validator-backend-hpa
+  namespace: isds-validator
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: isds-validator-backend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+
+---
+# ── 13. NetworkPolicy ─────────────────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isds-validator-netpol
+  namespace: isds-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: isds-validator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Frontend: vom OpenShift-Router erreichbar
+    - to:
+        - podSelector:
+            matchLabels:
+              component: frontend
+      ports:
+        - port: 8080
+          protocol: TCP
+    # Backend: nur vom Frontend (kein Direktzugriff von aussen)
+    - to:
+        - podSelector:
+            matchLabels:
+              component: backend
+      from:
+        - podSelector:
+            matchLabels:
+              component: frontend
+      ports:
+        - port: 5001
+          protocol: TCP
+  egress:
+    # DNS
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Anthropic API
+    - ports:
+        - port: 443
+          protocol: TCP
+    # Interne Kommunikation (Frontend → Backend)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: isds-validator
