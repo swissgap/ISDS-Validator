@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISDS Compliance Validator</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap');
+:root{--red:#e63946;--green:#2dc653;--amber:#ffd60a;--blue:#0077b6;--lblue:#48cae4;--bg:#0d1117;--card:#161b22;--raised:#21262d;--border:#30363d;--brt:#484f58;--txt:#e6edf3;--muted:#8b949e;--dim:#656d76;--mono:'IBM Plex Mono',monospace;--sans:'IBM Plex Sans',sans-serif;--r:6px;--rl:12px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--sans);background:var(--bg);color:var(--txt);min-height:100vh;overflow-x:hidden}
+/* Header */
+header{background:var(--card);border-bottom:1px solid var(--border);padding:0 28px;display:flex;align-items:center;gap:16px;height:58px;position:sticky;top:0;z-index:100}
+.ch{width:26px;height:26px;background:var(--red);border-radius:3px;display:grid;place-items:center;flex-shrink:0}
+.ch svg{width:16px;height:16px}
+.htitle{font-size:14px;font-weight:600}.hsub{font-size:10px;color:var(--muted);font-family:var(--mono)}
+.hsp{flex:1}.vtag{font-family:var(--mono);font-size:10px;color:var(--dim);background:var(--raised);border:1px solid var(--border);padding:2px 8px;border-radius:20px}
+/* Layout */
+.layout{display:grid;grid-template-columns:320px 1fr;min-height:calc(100vh - 58px)}
+/* Sidebar */
+.sidebar{background:var(--card);border-right:1px solid var(--border);padding:20px 16px;overflow-y:auto}
+.sidebar h2{font-size:10px;font-weight:600;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;margin-bottom:12px}
+/* Upload */
+.upload-zone{border:2px dashed var(--border);border-radius:var(--rl);padding:22px 12px;text-align:center;cursor:pointer;transition:.2s;background:var(--bg);margin-bottom:12px}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--lblue);background:rgba(72,202,228,.05)}
+.upload-zone svg{color:var(--dim);margin:0 auto 6px;display:block}
+.upload-zone p{font-size:12px;color:var(--muted)}.upload-zone p strong{color:var(--txt)}
+.upload-zone small{font-size:10px;color:var(--dim);font-family:var(--mono)}
+#fi{display:none}
+/* File queue */
+.fq{margin-bottom:12px}
+.fitem{display:flex;align-items:center;gap:8px;background:var(--raised);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;margin-bottom:5px;animation:fin .2s}
+@keyframes fin{from{opacity:0;transform:translateY(-3px)}}
+.ficon{font-size:16px;flex-shrink:0}.fmeta{flex:1;min-width:0}
+.fname{font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fsize{font-size:10px;color:var(--dim);font-family:var(--mono)}
+.fdtype{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--txt);padding:4px 6px;font-size:11px;margin-top:4px;font-family:var(--sans);cursor:pointer}
+.frem{background:none;border:none;color:var(--dim);cursor:pointer;font-size:14px;line-height:1}
+.frem:hover{color:var(--red)}
+/* Options */
+.opt{display:flex;align-items:center;gap:7px;margin:8px 0;cursor:pointer}
+.opt input[type=checkbox]{accent-color:var(--lblue);width:13px;height:13px}
+.opt label{font-size:12px;color:var(--muted);cursor:pointer}
+/* Buttons */
+.btn{width:100%;background:var(--blue);border:none;color:#fff;padding:11px;border-radius:var(--r);font-size:13px;font-weight:600;cursor:pointer;transition:.2s;font-family:var(--sans);margin-top:6px;letter-spacing:.01em}
+.btn:hover:not(:disabled){background:#0096c7}.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-secondary{background:var(--raised);border:1px solid var(--border);color:var(--txt);margin-top:5px}
+.btn-secondary:hover:not(:disabled){border-color:var(--brt)}
+.btn-green{background:var(--green);color:#000}
+.btn-green:hover:not(:disabled){background:#25b048}
+/* Divider */
+.sdiv{border:none;border-top:1px solid var(--border);margin:16px 0}
+/* Rule refs */
+.rref{background:var(--raised);border:1px solid var(--border);border-radius:var(--r);padding:10px;margin-bottom:7px}
+.rrh{display:flex;align-items:center;gap:7px;margin-bottom:4px}
+.rrbadge{font-family:var(--mono);font-size:9px;padding:2px 5px;border-radius:20px;background:rgba(0,119,182,.2);color:var(--lblue);border:1px solid rgba(72,202,228,.3)}
+.rrtitle{font-size:11px;font-weight:600}.rref p{font-size:10px;color:var(--dim);line-height:1.4}
+/* Main */
+.main{padding:28px;overflow-y:auto}
+/* Welcome */
+.welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;text-align:center;gap:14px}
+.wicon{width:72px;height:72px;background:var(--card);border:1px solid var(--border);border-radius:50%;display:grid;place-items:center;font-size:32px}
+.welcome h1{font-size:26px;font-weight:300;letter-spacing:-.02em}.welcome h1 strong{font-weight:700}
+.welcome p{font-size:13px;color:var(--muted);max-width:460px;line-height:1.7}
+.fwtags{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.fwtag{font-family:var(--mono);font-size:10px;padding:3px 9px;border-radius:20px;background:var(--raised);border:1px solid var(--border);color:var(--muted)}
+/* Loading */
+.loading{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;gap:16px}
+.spinner{width:44px;height:44px;border:3px solid var(--border);border-top-color:var(--lblue);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ltxt{font-size:13px;color:var(--muted);font-family:var(--mono)}
+.lsteps{list-style:none;font-size:11px;color:var(--dim);font-family:var(--mono)}
+.lsteps li{padding:3px 0}.lsteps li.active{color:var(--lblue)}
+/* Tabs */
+.tabs{display:flex;gap:3px;border-bottom:1px solid var(--border);margin-bottom:22px}
+.tbtn{padding:9px 14px;font-size:12px;font-weight:500;background:none;border:none;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:.15s;font-family:var(--sans)}
+.tbtn:hover{color:var(--txt)}.tbtn.active{color:var(--txt);border-bottom-color:var(--lblue)}
+.tpanel{display:none}.tpanel.active{display:block}
+/* Dashboard */
+.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:24px}
+.stat-c{background:var(--card);border:1px solid var(--border);border-radius:var(--rl);padding:16px;text-align:center}
+.sv{font-family:var(--mono);font-size:28px;font-weight:700;line-height:1;margin-bottom:3px}
+.sv.g{color:var(--green)}.sv.r{color:var(--red)}.sv.a{color:var(--amber)}.sv.b{color:var(--lblue)}
+.sl{font-size:10px;color:var(--dim);letter-spacing:.05em;text-transform:uppercase}
+/* Cards grid */
+.doc-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-bottom:24px}
+.doc-card{background:var(--card);border:1px solid var(--border);border-radius:var(--rl);padding:16px;cursor:pointer;transition:.15s}
+.doc-card:hover{border-color:var(--brt)}.doc-card.pass{border-top:3px solid var(--green)}.doc-card.fail{border-top:3px solid var(--red)}.doc-card.partial{border-top:3px solid var(--amber)}
+.dc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
+.dc-label{font-size:12px;font-weight:600;line-height:1.3}.dc-verdict{font-family:var(--mono);font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px}
+.dc-verdict.PASS{background:rgba(45,198,83,.15);color:var(--green)}.dc-verdict.FAIL{background:rgba(230,57,70,.15);color:var(--red)}.dc-verdict.PARTIAL{background:rgba(255,214,10,.15);color:#c8a800}
+.dc-bar{height:5px;background:var(--raised);border-radius:3px;overflow:hidden;margin-bottom:8px}
+.dc-bar-fill{height:100%;border-radius:3px;transition:width 1s cubic-bezier(.4,0,.2,1)}
+.dc-stats{display:flex;gap:10px;font-size:10px;color:var(--dim);font-family:var(--mono)}
+.dc-dp{margin-top:8px;font-size:10px;font-family:var(--mono);padding:2px 7px;border-radius:20px;display:inline-block}
+.dc-dp.PASS{background:rgba(45,198,83,.1);color:var(--green)}.dc-dp.WARNING{background:rgba(255,214,10,.1);color:#c8a800}.dc-dp.CRITICAL{background:rgba(230,57,70,.1);color:var(--red)}
+/* Detail panel */
+.detail-back{background:none;border:none;color:var(--lblue);cursor:pointer;font-size:12px;font-family:var(--sans);margin-bottom:16px;display:flex;align-items:center;gap:5px;padding:0}
+.detail-back:hover{text-decoration:underline}
+.verdict-bar{display:flex;align-items:center;gap:12px;padding:14px 20px;border-radius:var(--rl);border:2px solid;margin-bottom:22px}
+.verdict-bar.pass{background:rgba(45,198,83,.08);border-color:rgba(45,198,83,.4)}.verdict-bar.fail{background:rgba(230,57,70,.08);border-color:rgba(230,57,70,.4)}.verdict-bar.partial{background:rgba(255,214,10,.08);border-color:rgba(255,214,10,.4)}
+.vicon{font-size:28px}.vlabel{font-family:var(--mono);font-size:22px;font-weight:700}
+.verdict-bar.pass .vlabel{color:var(--green)}.verdict-bar.fail .vlabel{color:var(--red)}.verdict-bar.partial .vlabel{color:var(--amber)}
+.vdetail{font-size:12px;color:var(--muted);line-height:1.5}
+/* Checks */
+.fbar{display:flex;gap:5px;margin-bottom:14px;flex-wrap:wrap}
+.fbtn{font-size:10px;font-family:var(--mono);padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:var(--raised);color:var(--muted);cursor:pointer;transition:.15s}
+.fbtn:hover,.fbtn.active{border-color:var(--lblue);color:var(--lblue);background:rgba(72,202,228,.1)}
+.section{margin-bottom:28px}
+.sec-title{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.sec-title::after{content:'';flex:1;height:1px;background:var(--border)}
+.chk{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;margin-bottom:5px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;transition:.15s}
+.chk:hover{border-color:var(--brt)}.chk.pass{border-left:3px solid var(--green)}.chk.fail{border-left:3px solid var(--red)}.chk.partial{border-left:3px solid var(--amber)}
+.chk-st{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:40px}
+.st-icon{font-size:16px}.chk-id{font-family:var(--mono);font-size:8px;color:var(--dim)}
+.chk-body{min-width:0}.chk-req{font-size:12px;font-weight:500;margin-bottom:3px;line-height:1.4}
+.chk-finding{font-size:11px;color:var(--muted);line-height:1.5}
+.chk-evidence{font-size:10px;color:var(--dim);font-family:var(--mono);background:var(--raised);border:1px solid var(--border);border-radius:3px;padding:3px 7px;margin-top:5px;line-height:1.4}
+.chk-evidence::before{content:'↳ ';color:var(--lblue)}
+.chk-meta{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.conf{font-family:var(--mono);font-size:9px;padding:2px 5px;border-radius:20px;background:var(--raised);color:var(--dim);border:1px solid var(--border)}
+.mand{font-size:8px;font-family:var(--mono);padding:2px 4px;border-radius:20px;background:rgba(230,57,70,.15);color:#ff6b6b;border:1px solid rgba(230,57,70,.3)}
+/* DP */
+.dp-overall{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:var(--rl);border:1px solid var(--border);background:var(--card);margin-bottom:18px}
+.dp-icon{font-size:26px}.dp-title{font-size:14px;font-weight:600}.dp-summary{font-size:11px;color:var(--muted);line-height:1.5;margin-top:2px}
+.dp-tag{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-family:var(--mono);padding:2px 7px;border-radius:20px;margin:2px}
+.dp-tag.critical{background:rgba(230,57,70,.15);color:#ff6b6b;border:1px solid rgba(230,57,70,.3)}
+.dp-tag.warning{background:rgba(255,214,10,.15);color:#c8a800;border:1px solid rgba(255,214,10,.3)}
+.dp-tag.safe{background:rgba(45,198,83,.15);color:var(--green);border:1px solid rgba(45,198,83,.3)}
+.dp-tag.neutral{background:var(--raised);color:var(--muted);border:1px solid var(--border)}
+.dp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:9px;margin-bottom:14px}
+.dp-cat{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:12px}
+.dp-cat.detected{border-left:3px solid var(--red)}.dp-cat.not_detected{border-left:3px solid var(--green)}.dp-cat.uncertain{border-left:3px solid var(--amber)}
+.dp-cat-head{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:5px}
+.dp-cat-label{font-size:11px;font-weight:600;line-height:1.3}.dp-cat-find{font-size:10px;color:var(--muted);line-height:1.4}
+/* Export bar */
+.export-bar{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;align-items:center}
+.export-bar span{font-size:11px;color:var(--dim)}
+.ebtn{display:flex;align-items:center;gap:5px;padding:7px 14px;border-radius:var(--r);border:1px solid var(--border);background:var(--raised);color:var(--txt);font-size:12px;font-weight:500;cursor:pointer;font-family:var(--sans);transition:.15s}
+.ebtn:hover{border-color:var(--brt)}.ebtn.pdf{border-color:rgba(230,57,70,.4);color:var(--red)}.ebtn.xlsx{border-color:rgba(45,198,83,.4);color:var(--green)}
+/* Info box */
+.info-box{background:rgba(0,119,182,.1);border:1px solid rgba(0,119,182,.3);border-radius:var(--r);padding:10px 12px;font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:14px}
+.info-box strong{color:var(--lblue)}
+/* Error */
+.err-box{background:rgba(230,57,70,.08);border:1px solid rgba(230,57,70,.3);border-radius:var(--rl);padding:22px;text-align:center}
+.err-box h3{color:var(--red);margin-bottom:7px}.err-box p{font-size:12px;color:var(--muted)}
+/* History */
+.hist-empty{text-align:center;padding:32px;color:var(--dim);font-size:12px}
+.hist-item{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:10px 14px;margin-bottom:5px;cursor:pointer;transition:.15s}
+.hist-item:hover{border-color:var(--brt)}.hist-verdict{font-family:var(--mono);font-size:11px;font-weight:700;min-width:48px}
+.hist-verdict.PASS{color:var(--green)}.hist-verdict.FAIL{color:var(--red)}.hist-verdict.PARTIAL{color:var(--amber)}
+.hist-name{flex:1;font-size:12px}.hist-score{font-family:var(--mono);font-size:11px;color:var(--dim)}
+/* Util */
+.hidden{display:none!important}.mt8{margin-top:8px}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+</style>
+</head>
+<body>
+<header>
+  <div class="ch"><svg viewBox="0 0 20 20" fill="white"><rect x="8" y="2" width="4" height="16" rx=".5"/><rect x="2" y="8" width="16" height="4" rx=".5"/></svg></div>
+  <div><div class="htitle">ISDS Compliance Validator</div><div class="hsub">BACS · ISG/ISV · P041 · P042 · Si001 · DSG</div></div>
+  <div class="hsp"></div>
+  <div class="vtag">v2.0.0</div>
+</header>
+
+<div class="layout">
+<div class="sidebar">
+  <h2>Dokument(e) prüfen</h2>
+  <div class="upload-zone" id="uz" onclick="document.getElementById('fi').click()">
+    <input type="file" id="fi" accept=".pdf,.docx,.xlsx" multiple>
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <p><strong>Datei(en) hochladen</strong></p><p>oder hierher ziehen</p>
+    <small class="mt8" style="display:block">PDF · DOCX · XLSX</small>
+  </div>
+  <div class="fq" id="fq"></div>
+  <div class="opt"><input type="checkbox" id="optDP" checked><label for="optDP">Datenschutzprüfung</label></div>
+  <button class="btn" id="analyzeBtn" onclick="startAnalysis()" disabled>🔍 Compliance prüfen</button>
+  <button class="btn btn-secondary" id="batchBtn" onclick="startBatchAnalysis()" disabled style="display:none">📦 Batch-Analyse (alle)</button>
+
+  <hr class="sdiv">
+  <h2>Rechtsgrundlagen</h2>
+  <div class="rref"><div class="rrh"><span class="rrbadge">P041</span><span class="rrtitle">Schutzbedarfsanalyse</span></div><p>Schutzziele: Vertraulichkeit, Integrität, Verfügbarkeit, Nachvollziehbarkeit, Datenschutz.</p></div>
+  <div class="rref"><div class="rrh"><span class="rrbadge">P042</span><span class="rrtitle">ISDS-Konzept</span></div><p>Vollständigkeit, Governance, Risikoanalyse. Gültigkeit: max. 5 Jahre.</p></div>
+  <div class="rref"><div class="rrh"><span class="rrbadge">Si001</span><span class="rrtitle">IT-Grundschutz</span></div><p>Mindestanforderungen für alle Informatikschutzobjekte gemäss Art. 17 ISG.</p></div>
+  <div class="rref"><div class="rrh"><span class="rrbadge">DSG</span><span class="rrtitle">Datenschutz</span></div><p>Besonders schützenswerte Personendaten (Art. 5 DSG). DSFA nach Art. 22 DSG.</p></div>
+</div>
+
+<div class="main" id="main">
+  <!-- Welcome -->
+  <div class="welcome" id="scWelcome">
+    <div class="wicon">🛡️</div>
+    <h1>ISDS <strong>Compliance Check</strong></h1>
+    <p>Prüfen Sie ISDS-Konzepte, Schutzbedarfsanalysen und IT-Grundschutz-Dokumente gegen die Vorgaben der Schweizer Bundesverwaltung.</p>
+    <div class="fwtags"><span class="fwtag">ISG</span><span class="fwtag">ISV</span><span class="fwtag">P041</span><span class="fwtag">P042</span><span class="fwtag">Si001</span><span class="fwtag">DSG</span><span class="fwtag">CyRV</span></div>
+  </div>
+
+  <!-- Loading -->
+  <div class="loading hidden" id="scLoad">
+    <div class="spinner"></div>
+    <div class="ltxt" id="ltxt">Analysiere…</div>
+    <ul class="lsteps" id="lsteps">
+      <li id="st1" class="active">Dokument wird extrahiert…</li>
+      <li id="st2">Compliance-Check läuft…</li>
+      <li id="st3">Datenschutzprüfung…</li>
+      <li id="st4">Ergebnisse werden aggregiert…</li>
+    </ul>
+  </div>
+
+  <!-- Results: dashboard + detail -->
+  <div class="hidden" id="scResults">
+    <div class="tabs">
+      <button class="tbtn active" onclick="showTab('dashboard')">📊 Dashboard</button>
+      <button class="tbtn" onclick="showTab('detail')">📋 Detail</button>
+      <button class="tbtn" onclick="showTab('datenschutz')">🔒 Datenschutz</button>
+      <button class="tbtn" onclick="showTab('history')">📂 Verlauf</button>
+    </div>
+
+    <!-- Dashboard tab -->
+    <div class="tpanel active" id="tab-dashboard">
+      <div class="export-bar" id="exportBar">
+        <span>Export:</span>
+        <button class="ebtn pdf" onclick="exportReport('pdf')">📄 PDF-Bericht</button>
+        <button class="ebtn xlsx" onclick="exportReport('excel')">📊 Excel-Auswertung</button>
+      </div>
+      <div class="dash-grid" id="dashStats"></div>
+      <div class="section"><div class="sec-title">Schutzobjekte</div><div class="doc-cards" id="docCards"></div></div>
+    </div>
+
+    <!-- Detail tab -->
+    <div class="tpanel" id="tab-detail">
+      <div id="detailContent"></div>
+    </div>
+
+    <!-- Datenschutz tab -->
+    <div class="tpanel" id="tab-datenschutz">
+      <div id="dpContent"></div>
+    </div>
+
+    <!-- History tab -->
+    <div class="tpanel" id="tab-history">
+      <div id="histContent"></div>
+    </div>
+  </div>
+
+  <!-- Error -->
+  <div class="hidden" id="scError">
+    <div class="err-box"><h3>Fehler bei der Analyse</h3><p id="errMsg"></p></div>
+  </div>
+</div>
+</div>
+
+<script>
+const API = window.API_BASE || 'http://localhost:5001';
+let files = [];
+let allResults = [];
+let currentDetail = null;
+let history = JSON.parse(localStorage.getItem('cvHistory') || '[]');
+
+// ── FILE HANDLING ───────────────────────────────────
+document.getElementById('fi').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value=''; });
+const uz = document.getElementById('uz');
+uz.addEventListener('dragover', e => { e.preventDefault(); uz.classList.add('drag'); });
+uz.addEventListener('dragleave', () => uz.classList.remove('drag'));
+uz.addEventListener('drop', e => { e.preventDefault(); uz.classList.remove('drag'); addFiles([...e.dataTransfer.files]); });
+
+function addFiles(fs) {
+  fs.forEach(f => { if (!files.find(q => q.name===f.name)) files.push({ file:f, docType: guessDocType(f.name) }); });
+  renderQueue();
+}
+function guessDocType(name) {
+  const n = name.toLowerCase();
+  if (n.includes('p041') || n.includes('schutz')) return 'schutzbedarf';
+  if (n.includes('p042') || n.includes('isds') || n.includes('risiko') || n.includes('notfall')) return 'isds_konzept';
+  if (n.includes('si001') || n.includes('grundschutz') || n.includes('umsetz')) return 'it_grundschutz';
+  return 'isds_konzept';
+}
+function removeFile(i) { files.splice(i,1); renderQueue(); }
+function renderQueue() {
+  const q = document.getElementById('fq');
+  q.innerHTML = '';
+  files.forEach((f, i) => {
+    const ext = f.file.name.split('.').pop().toUpperCase();
+    const icons = {PDF:'📄',DOCX:'📝',XLSX:'📊'};
+    const size = f.file.size>1024*1024?(f.file.size/1024/1024).toFixed(1)+'MB':Math.round(f.file.size/1024)+'KB';
+    q.innerHTML += `<div class="fitem">
+      <span class="ficon">${icons[ext]||'📁'}</span>
+      <div class="fmeta">
+        <div class="fname" title="${f.file.name}">${f.file.name}</div>
+        <div class="fsize">${ext} · ${size}</div>
+        <select class="fdtype" onchange="files[${i}].docType=this.value">
+          <option value="isds_konzept" ${f.docType==='isds_konzept'?'selected':''}>ISDS-Konzept (P042)</option>
+          <option value="it_grundschutz" ${f.docType==='it_grundschutz'?'selected':''}>IT-Grundschutz (Si001)</option>
+          <option value="schutzbedarf" ${f.docType==='schutzbedarf'?'selected':''}>Schutzbedarfsanalyse (P041)</option>
+        </select>
+      </div>
+      <button class="frem" onclick="removeFile(${i})">×</button>
+    </div>`;
+  });
+  const has = files.length > 0;
+  document.getElementById('analyzeBtn').disabled = !has;
+  const bb = document.getElementById('batchBtn');
+  bb.style.display = files.length > 1 ? 'block' : 'none';
+  bb.disabled = files.length < 2;
+}
+
+// ── ANALYSIS ────────────────────────────────────────
+async function startAnalysis() {
+  if (!files.length) return;
+  if (files.length > 1) { startBatchAnalysis(); return; }
+  
+  const {file, docType} = files[0];
+  const runDP = document.getElementById('optDP').checked;
+  showState('load');
+  const anim = animSteps();
+  try {
+    const fd = new FormData();
+    fd.append('file', file); fd.append('doc_type', docType); fd.append('run_data_protection', String(runDP));
+    const r = await fetch(`${API}/api/compliance/check`, {method:'POST', body:fd});
+    clearInterval(anim);
+    if (!r.ok) throw new Error((await r.json()).error || `HTTP ${r.status}`);
+    const data = await r.json();
+    allResults = [data];
+    renderAll();
+    saveHistory(data);
+    showState('results'); showTab('dashboard');
+  } catch(e) { clearInterval(anim); showError(e.message); }
+}
+
+async function startBatchAnalysis() {
+  if (files.length < 1) return;
+  const runDP = document.getElementById('optDP').checked;
+  showState('load');
+  document.getElementById('ltxt').textContent = `Analysiere ${files.length} Dokumente…`;
+  const anim = animSteps();
+  
+  const results = [];
+  for (const {file, docType} of files) {
+    try {
+      const fd = new FormData();
+      fd.append('file', file); fd.append('doc_type', docType); fd.append('run_data_protection', String(runDP));
+      const r = await fetch(`${API}/api/compliance/check`, {method:'POST', body:fd});
+      if (r.ok) results.push(await r.json());
+    } catch(e) { results.push({filename: file.name, error: e.message, compliance:{label:'Fehler',checks:[],summary:{overall:'FAIL',score:0,total:0,passed:0,failed:0,partial:0,mandatory_failures:0}}}); }
+  }
+  clearInterval(anim);
+  allResults = results;
+  renderAll();
+  results.forEach(d => saveHistory(d));
+  showState('results'); showTab('dashboard');
+}
+
+function animSteps() {
+  const ids = ['st1','st2','st3','st4']; let i=0;
+  ids.forEach(id => document.getElementById(id).className='');
+  document.getElementById(ids[0]).className='active';
+  return setInterval(() => {
+    i = Math.min(i+1, ids.length-1);
+    ids.forEach(id => document.getElementById(id).className='');
+    document.getElementById(ids[i]).className='active';
+  }, 3000);
+}
+
+// ── RENDER ──────────────────────────────────────────
+function renderAll() {
+  renderDashboard();
+  if (allResults.length === 1) renderDetailFor(allResults[0]);
+  renderDPTab();
+  renderHistoryTab();
+}
+
+function renderDashboard() {
+  const totalDocs = allResults.length;
+  const pass = allResults.filter(r=>r.compliance?.summary?.overall==='PASS').length;
+  const fail = allResults.filter(r=>r.compliance?.summary?.overall==='FAIL').length;
+  const partial = allResults.filter(r=>r.compliance?.summary?.overall==='PARTIAL').length;
+  const scores = allResults.map(r=>r.compliance?.summary?.score||0);
+  const avgScore = scores.length ? Math.round(scores.reduce((a,b)=>a+b,0)/scores.length) : 0;
+  const totalChecks = allResults.reduce((a,r)=>a+(r.compliance?.summary?.total||0),0);
+  const totalPassed = allResults.reduce((a,r)=>a+(r.compliance?.summary?.passed||0),0);
+
+  document.getElementById('dashStats').innerHTML = `
+    <div class="stat-c"><div class="sv b">${totalDocs}</div><div class="sl">Dokumente</div></div>
+    <div class="stat-c"><div class="sv g">${pass}</div><div class="sl">PASS</div></div>
+    <div class="stat-c"><div class="sv a">${partial}</div><div class="sl">PARTIAL</div></div>
+    <div class="stat-c"><div class="sv r">${fail}</div><div class="sl">FAIL</div></div>
+    <div class="stat-c"><div class="sv ${avgScore>=80?'g':avgScore>=50?'a':'r'}">${avgScore}%</div><div class="sl">Ø Score</div></div>
+    <div class="stat-c"><div class="sv b">${totalChecks}</div><div class="sl">Checks total</div></div>`;
+
+  const cards = document.getElementById('docCards');
+  cards.innerHTML = allResults.map((r,i) => {
+    const s = r.compliance?.summary||{overall:'?',score:0};
+    const dp = r.data_protection||{};
+    const barC = s.overall==='PASS'?'#2dc653':s.overall==='FAIL'?'#e63946':'#ffd60a';
+    return `<div class="doc-card ${(s.overall||'').toLowerCase()}" onclick="showDetail(${i})">
+      <div class="dc-head">
+        <div class="dc-label">${r.compliance?.label||r.filename}</div>
+        <span class="dc-verdict ${s.overall}">${s.overall||'?'}</span>
+      </div>
+      <div class="dc-bar"><div class="dc-bar-fill" style="width:${s.score}%;background:${barC}"></div></div>
+      <div class="dc-stats">
+        <span>✅ ${s.passed||0}</span><span>⚠️ ${s.partial||0}</span><span>❌ ${s.failed||0}</span><span>Score: ${s.score||0}%</span>
+      </div>
+      <div><span class="dc-dp ${dp.overall_status||'PASS'}">DP: ${dp.overall_status||'—'}</span></div>
+    </div>`;
+  }).join('');
+}
+
+function showDetail(idx) {
+  currentDetail = idx;
+  renderDetailFor(allResults[idx]);
+  showTab('detail');
+}
+
+function renderDetailFor(data) {
+  const el = document.getElementById('detailContent');
+  const c = data.compliance||{}; const s = c.summary||{};
+  const stClass = (s.overall||'').toLowerCase() || 'fail';
+  const stIcon = s.overall==='PASS'?'✅':s.overall==='FAIL'?'❌':'⚠️';
+
+  const catMap = {};
+  (c.checks||[]).forEach(chk => {
+    const cat = RULES_FLAT[chk.id]?.cat || 'Sonstige';
+    if (!catMap[cat]) catMap[cat] = [];
+    catMap[cat].push(chk);
+  });
+
+  let html = ``;
+  if (allResults.length > 1) {
+    html += `<button class="detail-back" onclick="showTab('dashboard')">← Zurück zum Dashboard</button>`;
+  }
+  html += `<div style="font-size:11px;color:var(--dim);font-family:var(--mono);margin-bottom:4px">${data.filename||''}</div>`;
+  html += `<div style="font-size:20px;font-weight:600;margin-bottom:16px">${c.label||''}</div>`;
+  html += `<div class="verdict-bar ${stClass}">
+    <span class="vicon">${stIcon}</span>
+    <div><div class="vlabel">${s.overall||'?'}</div>
+    <div class="vdetail">${s.mandatory_failures>0?`${s.mandatory_failures} zwingende Anforderung(en) nicht erfüllt · `:''
+    }${s.failed||0} fehlgeschlagen · ${s.partial||0} teilweise · ${s.passed||0} bestanden</div></div>
+  </div>`;
+
+  html += `<div class="dash-grid" style="margin-bottom:20px">
+    <div class="stat-c"><div class="sv ${(s.score||0)>=80?'g':(s.score||0)>=50?'a':'r'}">${s.score||0}%</div><div class="sl">Score</div></div>
+    <div class="stat-c"><div class="sv g">${s.passed||0}</div><div class="sl">Bestanden</div></div>
+    <div class="stat-c"><div class="sv a">${s.partial||0}</div><div class="sl">Teilweise</div></div>
+    <div class="stat-c"><div class="sv r">${s.failed||0}</div><div class="sl">Fehlgeschlagen</div></div>
+  </div>`;
+
+  const cats = Object.keys(catMap);
+  html += `<div class="fbar">
+    <button class="fbtn active" onclick="filterChks('ALL',this)">Alle</button>
+    <button class="fbtn" onclick="filterChks('PASS',this)">✅ Pass</button>
+    <button class="fbtn" onclick="filterChks('FAIL',this)">❌ Fail</button>
+    <button class="fbtn" onclick="filterChks('PARTIAL',this)">⚠️ Partial</button>
+    ${cats.map(cat=>`<button class="fbtn" onclick="filterCat('${cat}',this)">${cat}</button>`).join('')}
+  </div>`;
+
+  Object.entries(catMap).forEach(([cat, checks]) => {
+    html += `<div class="section"><div class="sec-title">${cat}</div>`;
+    checks.forEach(chk => {
+      const stI = chk.status==='PASS'?'✅':chk.status==='FAIL'?'❌':'⚠️';
+      const m = RULES_FLAT[chk.id]?.mandatory !== false;
+      html += `<div class="chk ${(chk.status||'').toLowerCase()}" data-status="${chk.status}" data-cat="${cat}">
+        <div class="chk-st"><span class="st-icon">${stI}</span><span class="chk-id">${chk.id}</span></div>
+        <div class="chk-body">
+          <div class="chk-req">${RULES_FLAT[chk.id]?.req||chk.id}</div>
+          <div class="chk-finding">${chk.finding||''}</div>
+          ${chk.evidence?`<div class="chk-evidence">${chk.evidence}</div>`:''}
+        </div>
+        <div class="chk-meta">${m?'<span class="mand">Pflicht</span>':''}<span class="conf">${chk.confidence||'?'}%</span></div>
+      </div>`;
+    });
+    html += `</div>`;
+  });
+  el.innerHTML = html;
+}
+
+function renderDPTab() {
+  const el = document.getElementById('dpContent');
+  if (!allResults.length) { el.innerHTML=''; return; }
+  
+  let html = '';
+  allResults.forEach(r => {
+    const dp = r.data_protection;
+    if (!dp || dp.error) return;
+    const dpC = {'PASS':'var(--green)','WARNING':'var(--amber)','CRITICAL':'var(--red)'}[dp.overall_status]||'var(--dim)';
+    const dpI = dp.overall_status==='CRITICAL'?'🚨':dp.overall_status==='WARNING'?'⚠️':'✅';
+    html += `<div style="margin-bottom:24px">
+      <div style="font-size:13px;font-weight:600;margin-bottom:10px;color:var(--muted)">${r.compliance?.label||r.filename}</div>
+      <div class="dp-overall" style="border-left:4px solid ${dpC}">
+        <span class="dp-icon">${dpI}</span>
+        <div>
+          <div class="dp-title" style="color:${dpC}">${dp.overall_status}</div>
+          <div class="dp-summary">${dp.summary||''}</div>
+          <div style="margin-top:7px">
+            <span class="dp-tag ${dp.overall_status==='CRITICAL'?'critical':dp.overall_status==='WARNING'?'warning':'safe'}">${dp.required_security_level||'Grundschutz'}</span>
+            ${dp.dsfa_required?'<span class="dp-tag critical">⚠️ DSFA erforderlich</span>':'<span class="dp-tag safe">DSFA nicht erforderlich</span>'}
+            ${(dp.detected_categories||[]).map(c=>`<span class="dp-tag neutral">${c}</span>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  });
+  html += `<div class="info-box"><strong>Hinweis:</strong> Automatische Prüfung ersetzt keine rechtliche Beurteilung. Bei Personendaten-Unsicherheiten ist der Datenschutzberater bzw. das BJ beizuziehen.</div>`;
+  el.innerHTML = html || '<p style="color:var(--dim);font-size:12px">Keine Datenschutzdaten verfügbar.</p>';
+}
+
+// ── EXPORT ──────────────────────────────────────────
+async function exportReport(type) {
+  if (!allResults.length) return;
+  try {
+    const endpoint = type === 'pdf' ? '/api/export/pdf' : '/api/export/excel';
+    const mime = type === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const ext = type === 'pdf' ? 'pdf' : 'xlsx';
+    
+    const resp = await fetch(`${API}${endpoint}`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({results: allResults})
+    });
+    if (!resp.ok) throw new Error(`Export fehlgeschlagen: HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `ISDS_Compliance_Bericht.${ext}`; a.click();
+    URL.revokeObjectURL(url);
+  } catch(e) {
+    // Fallback: generate client-side JSON export
+    const json = JSON.stringify(allResults, null, 2);
+    const blob = new Blob([json], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href=url; a.download='ISDS_Results.json'; a.click();
+    URL.revokeObjectURL(url);
+    alert('Server-Export nicht verfügbar. JSON-Export als Fallback.');
+  }
+}
+
+// ── HISTORY ─────────────────────────────────────────
+function saveHistory(data) {
+  const e = {id:Date.now(),filename:data.filename,label:data.compliance?.label,
+    overall:data.compliance?.summary?.overall,score:data.compliance?.summary?.score,
+    dp:data.data_protection?.overall_status,ts:new Date().toLocaleString('de-CH'),data};
+  history.unshift(e);
+  if (history.length>20) history.pop();
+  localStorage.setItem('cvHistory', JSON.stringify(history));
+}
+function renderHistoryTab() {
+  const el = document.getElementById('histContent');
+  if (!history.length) { el.innerHTML='<div class="hist-empty">Noch keine Analysen gespeichert</div>'; return; }
+  el.innerHTML = history.map(e=>`
+    <div class="hist-item" onclick="loadFromHistory(${e.id})">
+      <span class="hist-verdict ${e.overall||''}">${e.overall||'?'}</span>
+      <div>
+        <div class="hist-name">${e.label||e.filename||''}</div>
+        <div style="font-size:10px;color:var(--dim);font-family:var(--mono)">${e.ts||''}</div>
+      </div>
+      <span class="hist-score">${e.score||0}%</span>
+    </div>`).join('');
+}
+function loadFromHistory(id) {
+  const e = history.find(h=>h.id===id);
+  if (!e) return;
+  allResults = [e.data];
+  renderAll(); showState('results'); showTab('dashboard');
+}
+
+// ── FILTERS ─────────────────────────────────────────
+function filterChks(status, btn) {
+  document.querySelectorAll('.chk').forEach(el=>{
+    el.style.display = status==='ALL'||el.dataset.status===status?'':'none';
+  });
+  setActiveFBtn(btn);
+}
+function filterCat(cat, btn) {
+  document.querySelectorAll('.chk').forEach(el=>{
+    el.style.display = el.dataset.cat===cat?'':'none';
+  });
+  setActiveFBtn(btn);
+}
+function setActiveFBtn(btn) {
+  document.querySelectorAll('.fbtn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+// ── TABS ─────────────────────────────────────────────
+function showTab(name) {
+  document.querySelectorAll('.tpanel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tbtn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  const map = {dashboard:'📊',detail:'📋',datenschutz:'🔒',history:'📂'};
+  document.querySelectorAll('.tbtn').forEach(b=>{
+    if(b.textContent.includes(map[name])) b.classList.add('active');
+  });
+  if (name==='history') renderHistoryTab();
+}
+
+// ── STATES ──────────────────────────────────────────
+function showState(s) {
+  ['scWelcome','scLoad','scResults','scError'].forEach(id=>document.getElementById(id).classList.add('hidden'));
+  const map={welcome:'scWelcome',load:'scLoad',results:'scResults',error:'scError'};
+  document.getElementById(map[s]).classList.remove('hidden');
+}
+function showError(msg) { document.getElementById('errMsg').textContent=msg; showState('error'); }
+
+// ── RULES ───────────────────────────────────────────
+const RULES_FLAT = {
+  "P042-01":{cat:"Vollständigkeit",req:"Beschreibung des Informatikschutzobjekts vorhanden",mandatory:true},
+  "P042-02":{cat:"Vollständigkeit",req:"Verzeichnis sicherheitsrelevanter Dokumente",mandatory:true},
+  "P042-03":{cat:"Vollständigkeit",req:"Einstufung nach P041 Schutzbedarfsanalyse dokumentiert",mandatory:true},
+  "P042-04":{cat:"Vollständigkeit",req:"Systemarchitektur / Kommunikationsmatrix",mandatory:true},
+  "P042-05":{cat:"Vollständigkeit",req:"Risikoanalyse (V, I, V, N)",mandatory:true},
+  "P042-06":{cat:"Vollständigkeit",req:"Restrisiken ausgewiesen",mandatory:true},
+  "P042-07":{cat:"Vollständigkeit",req:"Notfallkonzept / Wiederherstellung Geschäftsbetrieb",mandatory:true},
+  "P042-08":{cat:"Vollständigkeit",req:"Systemabnahmeprüfung dokumentiert",mandatory:true},
+  "P042-09":{cat:"Vollständigkeit",req:"Ausserbetriebnahme / Liquidation berücksichtigt",mandatory:true},
+  "P042-10":{cat:"Governance",req:"Unterschriften ISBO, Auftraggeber, GPV, VE-Leitung",mandatory:true},
+  "P042-11":{cat:"Governance",req:"DSFA bei erhöhtem Datenschutzrisiko",mandatory:false},
+  "P042-12":{cat:"Governance",req:"Gültigkeitsdauer max. 5 Jahre eingehalten",mandatory:true},
+  "P042-13":{cat:"Risikoanalyse",req:"Verantwortlichkeiten klar definiert",mandatory:true},
+  "P042-14":{cat:"Risikoanalyse",req:"Beschreibung bearbeiteter Daten",mandatory:true},
+  "Si001-O1":{cat:"Organisation",req:"Informatikschutzobjektverantwortliche/r definiert",mandatory:true},
+  "Si001-O2":{cat:"Organisation",req:"Aktuelle Dokumentation vorhanden",mandatory:true},
+  "Si001-O3":{cat:"Organisation",req:"Geschäftskontinuität (ITSCM/BCM) sichergestellt",mandatory:true},
+  "Si001-O4":{cat:"Organisation",req:"Einbindung in Cybervorfall-Bewältigungsprozess",mandatory:true},
+  "Si001-P1":{cat:"Personal",req:"Benutzer sensibilisiert und geschult",mandatory:true},
+  "Si001-P2":{cat:"Personal",req:"Meldepflicht für sicherheitskritische Ereignisse",mandatory:true},
+  "Si001-T1":{cat:"Technik",req:"Betrieb nach Stand der Technik",mandatory:true},
+  "Si001-T2":{cat:"Technik",req:"Härtung und Minimalkonfiguration",mandatory:true},
+  "Si001-T4":{cat:"Technik",req:"Schwachstellen-Scanning",mandatory:true},
+  "Si001-T5":{cat:"Technik",req:"Authentifikation und Autorisierung",mandatory:true},
+  "Si001-T6":{cat:"Technik",req:"2-Faktoren-Authentifikation",mandatory:true},
+  "Si001-T8":{cat:"Technik",req:"Administrative Zugriffe kontrolliert und kryptografisch abgesichert",mandatory:true},
+  "Si001-I2":{cat:"Informationen",req:"Kryptografischer Schutz Vertraulichkeit/Integrität",mandatory:true},
+  "Si001-I3":{cat:"Informationen",req:"Backup-Strategie (Mehrgenerationen, Offline)",mandatory:true},
+  "Si001-I4":{cat:"Informationen",req:"Datenträger-Schutz und Entsorgungsprozess",mandatory:true},
+  "Si001-S2":{cat:"IT-Systeme",req:"Patch-Management zeitnah",mandatory:true},
+  "Si001-S4":{cat:"IT-Systeme",req:"Malwareschutz und Integritätsprüfung",mandatory:true},
+  "P041-01":{cat:"Schutzziele",req:"Beurteilung Vertraulichkeit dokumentiert",mandatory:true},
+  "P041-02":{cat:"Schutzziele",req:"Beurteilung Verfügbarkeit dokumentiert",mandatory:true},
+  "P041-03":{cat:"Schutzziele",req:"Beurteilung Integrität dokumentiert",mandatory:true},
+  "P041-04":{cat:"Schutzziele",req:"Beurteilung Nachvollziehbarkeit dokumentiert",mandatory:true},
+  "P041-05":{cat:"Schutzziele",req:"Datenschutz-Beurteilung vorhanden",mandatory:true},
+  "P041-06":{cat:"Einstufung",req:"Sicherheitsstufe ausgewiesen",mandatory:true},
+  "P041-07":{cat:"Informationsverzeichnis",req:"Informationsverzeichnis erstellt",mandatory:true},
+  "P041-08":{cat:"Informationsverzeichnis",req:"Klassifizierungen gemäss ISV Art. 18-20",mandatory:false},
+  "P041-09":{cat:"Informationsverzeichnis",req:"Personendaten-Angabe pro Informationsgruppe",mandatory:true},
+  "P041-10":{cat:"Governance",req:"Prüfung durch ISBO dokumentiert",mandatory:true},
+};
+
+showState('welcome');
+</script>
+</body>
+</html>

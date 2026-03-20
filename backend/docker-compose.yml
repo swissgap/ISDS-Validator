@@ -1,0 +1,72 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────
+# ISDS Compliance Validator — Docker Compose (Produktion)
+#
+# Schnellstart:
+#   cp .env.example .env
+#   echo "ANTHROPIC_API_KEY=sk-ant-..." >> .env
+#   docker compose up -d
+#   → http://localhost:8080
+# ─────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Backend API (Flask + Gunicorn) ──────────────────────────
+  isds-validator-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: isds-validator-backend
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY ist nicht gesetzt — siehe .env.example}
+      PORT: "5001"
+      DEBUG: "false"
+    ports:
+      - "${BACKEND_PORT:-5001}:5001"
+    volumes:
+      - uploads_tmp:/tmp/compliance_uploads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - validator-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ── Frontend (nginx) ────────────────────────────────────────
+  isds-validator-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: isds-validator-frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      isds-validator-backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - validator-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+# ── Volumes ────────────────────────────────────────────────────
+volumes:
+  uploads_tmp:
+    driver: local
+
+# ── Networks ───────────────────────────────────────────────────
+networks:
+  validator-net:
+    driver: bridge

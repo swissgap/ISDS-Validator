@@ -1,0 +1,30 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────
+# ISDS Compliance Validator — Docker Compose (Entwicklung)
+#
+# Verwendung:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Features:
+#   • Backend: Flask debug mode + Hot-Reload via Volume-Mount
+#   • Frontend: direktes Volume-Mount (kein Rebuild nötig)
+#   • Beide Services direkt erreichbar (kein depends_on wait)
+# ─────────────────────────────────────────────────────────────
+
+services:
+
+  isds-validator-backend:
+    environment:
+      DEBUG: "true"
+      FLASK_ENV: development
+    volumes:
+      - ./backend:/app          # Hot-Reload: Codeänderungen sofort aktiv
+      - uploads_tmp:/tmp/compliance_uploads
+    command: ["python", "-m", "flask", "run", "--host=0.0.0.0", "--port=5001", "--debug"]
+
+  isds-validator-frontend:
+    volumes:
+      - ./frontend/index.html:/usr/share/nginx/html/index.html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: {}  # Kein Health-Wait in Dev
